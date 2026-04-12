@@ -987,10 +987,45 @@ namespace RazorEnhanced
                 return null;
             }
 
-            var getAllGumps = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.Managers.UIManager")?.GetProperty("Gumps", BindingFlags.Public | BindingFlags.Static);
+            // Diagnostic: check each step of the reflection chain
+            var asm = ClassicUOClient.CUOAssembly;
+            if (asm == null)
+            {
+                Misc.SendMessage("[MapNav:Coords] CUOAssembly is null!", 38);
+                return null;
+            }
+
+            var uiManagerType = asm.GetType("ClassicUO.Game.Managers.UIManager");
+            if (uiManagerType == null)
+            {
+                // Try to find UIManager by searching all types
+                Misc.SendMessage("[MapNav:Coords] UIManager type not found, searching...", 38);
+                foreach (var t in asm.GetTypes())
+                {
+                    if (t.Name == "UIManager")
+                    {
+                        Misc.SendMessage($"[MapNav:Coords] Found UIManager at: {t.FullName}", 68);
+                        uiManagerType = t;
+                        break;
+                    }
+                }
+                if (uiManagerType == null)
+                {
+                    Misc.SendMessage("[MapNav:Coords] UIManager not found anywhere in assembly!", 38);
+                    return null;
+                }
+            }
+
+            var getAllGumps = uiManagerType.GetProperty("Gumps", BindingFlags.Public | BindingFlags.Static);
             if (getAllGumps == null)
             {
-                Misc.SendMessage("[MapNav:Coords] UIManager.Gumps not found", 38);
+                // Try broader search
+                Misc.SendMessage("[MapNav:Coords] Gumps property not found, searching UIManager members...", 38);
+                foreach (var m in uiManagerType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance))
+                {
+                    if (m.Name.IndexOf("gump", StringComparison.OrdinalIgnoreCase) >= 0)
+                        Misc.SendMessage($"  UIManager member: {m.MemberType} {m.Name}", 68);
+                }
                 return null;
             }
 
