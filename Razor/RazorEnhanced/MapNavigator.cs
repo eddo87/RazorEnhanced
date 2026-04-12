@@ -32,6 +32,9 @@ namespace RazorEnhanced
         /// </summary>
         public static void OnTick()
         {
+            if (World.Player == null)
+                return;
+
             bool ctrlHeld = Control.ModifierKeys.HasFlag(Keys.Control);
             bool leftDown = Control.MouseButtons.HasFlag(MouseButtons.Left);
             bool leftDownEdge = leftDown && !_leftWasDown;
