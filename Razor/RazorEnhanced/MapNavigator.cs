@@ -7,7 +7,7 @@ using System.Windows.Forms;
 namespace RazorEnhanced
 {
     /// <summary>
-    /// Detects Ctrl+Double Left Click on the WorldMapGump and dispatches
+    /// Detects Alt+Double Left Click on the WorldMapGump and dispatches
     /// PathFinding.Go() on a background thread with cancel-and-replace semantics.
     /// Called every game tick from the main loop.
     /// </summary>
@@ -27,7 +27,7 @@ namespace RazorEnhanced
 
         /// <summary>
         /// Called every game frame. Polls mouse/keyboard state to detect
-        /// Ctrl+Double Left Click on the world map gump, then dispatches
+        /// Alt+Double Left Click on the world map gump, then dispatches
         /// pathfinding navigation to the clicked coordinates.
         /// </summary>
         public static void OnTick()
@@ -40,7 +40,7 @@ namespace RazorEnhanced
                 return;
             }
 
-            bool ctrlHeld = Control.ModifierKeys.HasFlag(Keys.Control);
+            bool altHeld = Control.ModifierKeys.HasFlag(Keys.Alt);
             bool leftDownEdge = leftDown && !_leftWasDown;
 
             // Reset fired flag when left mouse button is released
@@ -50,7 +50,7 @@ namespace RazorEnhanced
             switch (_state)
             {
                 case State.Idle:
-                    if (ctrlHeld && leftDownEdge)
+                    if (altHeld && leftDownEdge)
                     {
                         _firstClickTime = DateTime.UtcNow;
                         _state = State.WaitingForSecondClick;
@@ -65,7 +65,7 @@ namespace RazorEnhanced
                         break;
                     }
 
-                    if (ctrlHeld && leftDownEdge && !_fired)
+                    if (altHeld && leftDownEdge && !_fired)
                     {
                         _fired = true;
                         _state = State.Idle;
