@@ -242,6 +242,7 @@ namespace Assistant
         private void Tick()
         {
             Timer.Slice();
+            RazorEnhanced.MapNavigator.OnTick();
 
             while (CUOActionQueue.Count > 0)
             {
