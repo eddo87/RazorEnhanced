@@ -7,27 +7,19 @@ using System.Windows.Forms;
 namespace RazorEnhanced
 {
     /// <summary>
-    /// Detects Alt+Double Left Click on the WorldMapGump and dispatches
+    /// Detects Shift+Left Click on the WorldMapGump and dispatches
     /// PathFinding.Go() on a background thread with cancel-and-replace semantics.
     /// Called every game tick from the main loop.
     /// </summary>
     internal static class MapNavigator
     {
-        private enum State
-        {
-            Idle,
-            WaitingForSecondClick
-        }
-
-        private static State _state = State.Idle;
-        private static DateTime _firstClickTime;
         private static bool _leftWasDown;
         private static bool _fired;
         private static CancellationTokenSource _navCts;
 
         /// <summary>
         /// Called every game frame. Polls mouse/keyboard state to detect
-        /// Alt+Double Left Click on the world map gump, then dispatches
+        /// Shift+Left Click on the world map gump, then dispatches
         /// pathfinding navigation to the clicked coordinates.
         /// </summary>
         public static void OnTick()
@@ -40,38 +32,17 @@ namespace RazorEnhanced
                 return;
             }
 
-            bool altHeld = Control.ModifierKeys.HasFlag(Keys.Alt);
+            bool shiftHeld = Control.ModifierKeys.HasFlag(Keys.Shift);
             bool leftDownEdge = leftDown && !_leftWasDown;
 
             // Reset fired flag when left mouse button is released
             if (!leftDown)
                 _fired = false;
 
-            switch (_state)
+            if (shiftHeld && leftDownEdge && !_fired)
             {
-                case State.Idle:
-                    if (altHeld && leftDownEdge)
-                    {
-                        _firstClickTime = DateTime.UtcNow;
-                        _state = State.WaitingForSecondClick;
-                    }
-                    break;
-
-                case State.WaitingForSecondClick:
-                    // Check for timeout
-                    if ((DateTime.UtcNow - _firstClickTime).TotalMilliseconds > SystemInformation.DoubleClickTime)
-                    {
-                        _state = State.Idle;
-                        break;
-                    }
-
-                    if (altHeld && leftDownEdge && !_fired)
-                    {
-                        _fired = true;
-                        _state = State.Idle;
-                        DispatchNavigation();
-                    }
-                    break;
+                _fired = true;
+                DispatchNavigation();
             }
 
             _leftWasDown = leftDown;
@@ -111,7 +82,7 @@ namespace RazorEnhanced
                 }
                 catch (OperationCanceledException)
                 {
-                    // Expected when navigation is cancelled by a new double-click
+                    // Expected when navigation is cancelled by a new click
                 }
             }, cts.Token);
         }
