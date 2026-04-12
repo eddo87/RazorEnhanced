@@ -81,8 +81,10 @@ namespace RazorEnhanced
 
             var (destX, destY) = coords.Value;
 
-            // Cancel any in-flight pathfinding
-            _navCts?.Cancel();
+            // Cancel and dispose any in-flight pathfinding
+            var old = _navCts;
+            old?.Cancel();
+            old?.Dispose();
 
             var cts = new CancellationTokenSource();
             _navCts = cts;
@@ -98,13 +100,14 @@ namespace RazorEnhanced
                         Run = true,
                         UseResync = true,
                         Timeout = 120,
-                        MaxRetry = 3
+                        MaxRetry = 3,
+                        ExternalToken = cts.Token
                     };
                     PathFinding.Go(route);
                 }
-                catch (Exception)
+                catch (OperationCanceledException)
                 {
-                    // Silently swallow exceptions from cancelled / failed navigation
+                    // Expected when navigation is cancelled by a new double-click
                 }
             }, cts.Token);
         }

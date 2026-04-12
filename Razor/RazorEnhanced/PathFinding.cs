@@ -2,6 +2,7 @@ using Assistant;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Ultima;
 
 namespace RazorEnhanced
@@ -37,6 +38,7 @@ namespace RazorEnhanced
         public override bool Equals(Object obj)
         {
             var loc = obj as Tile;
+            if (loc == null) return false;
             return X == loc.X && Y == loc.Y;
         }
 
@@ -65,7 +67,7 @@ namespace RazorEnhanced
         /// <param name="scanMaxRange">Max range to scan a path (x, y) should be included in this max range</param>
         /// <param name="ignoremob">consider mobs as obsticles or not</param>
         /// <returns></returns>
-        public static List<Tile> GetPath(int x, int y, int scanMaxRange, bool ignoremob)
+        public static List<Tile> GetPath(int x, int y, int scanMaxRange, bool ignoremob, CancellationToken token = default)
         {
             var playerPosition = Player.Position;
             //var squareGrid = new SquareGrid(playerPosition.X, playerPosition.Y, x, y);
@@ -78,7 +80,7 @@ namespace RazorEnhanced
             }
 
             SquareGrid temp = squareGrid;
-            var aStarSearch = new AStarSearch(squareGrid, new Tile(playerPosition.X, playerPosition.Y), new Tile(x, y), playerPosition.Z, ignoremob);
+            var aStarSearch = new AStarSearch(squareGrid, new Tile(playerPosition.X, playerPosition.Y), new Tile(x, y), playerPosition.Z, ignoremob, token);
             var result = aStarSearch.FindPath();
 
             if (result == null)
@@ -110,13 +112,21 @@ namespace RazorEnhanced
         /// <returns></returns>
         public static List<Tile> GetPath(int x, int y, bool ignoremob)
         {
+            return GetPath(x, y, ignoremob, default);
+        }
+
+        /// <summary>
+        /// This function will get the path from actual position to a X,Y coordinate of same map, with cancellation support.
+        /// </summary>
+        public static List<Tile> GetPath(int x, int y, bool ignoremob, CancellationToken token)
+        {
             var position = Player.Position;
 
             var distanceX = Math.Abs(position.X - x);
             var distanceY = Math.Abs(position.Y - y);
             var scanMaxRange = Math.Max(distanceX, distanceY) + 2;
 
-            return GetPath(x, y, scanMaxRange, ignoremob);
+            return GetPath(x, y, scanMaxRange, ignoremob, token);
         }
     }
 
@@ -184,7 +194,7 @@ namespace RazorEnhanced
             0x3eb, 0x3ec, 0x3ed, 0x3ee, 0x3ef, 0x3f0, 0x3f1, 0x3f2, 0x3f3, 0x3f4, 0x3f5, 0x3f6, 0x3f7, 0x3f8, 0x3f9, 0x3fa,
             0x3fb, 0x3fc, 0x3fd, 0x3fe, 0x3ff, 0x400, 0x401, 0x402, 0x403, 0x404, 0x405 };
 
-        public int Cost(List<Assistant.Item> items, Point3D loc, Map map, Tile b, bool ignoremob, out int bZ)
+        public int Cost(List<Assistant.Item> items, List<Assistant.Mobile> mobiles, Point3D loc, Map map, Tile b, bool ignoremob, out int bZ)
         {
             int xForward = b.X, yForward = b.Y;
 
@@ -195,26 +205,26 @@ namespace RazorEnhanced
             // note: if cost is > 1 the number of calls to cost grows huge, and thus the time to compute path is long
             int cost = 1;
             GetStartZ(loc, map, items.Where(x => x.Position.X == loc.X && x.Position.Y == loc.Y), out var startZ, out var startTop);
-            var moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward), xForward, yForward, startTop, startZ, ignoremob, out newZ);
+            var moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward), mobiles, xForward, yForward, startTop, startZ, ignoremob, out newZ);
             if (b.X == loc.X && b.Y > loc.Y) //North
             {
                 if (moveIsOk)
                 {
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward - 1), xForward, yForward - 1, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward - 1), mobiles, xForward, yForward - 1, startTop, startZ, ignoremob, out newZ);
                 }
             }
             else if (b.X == loc.X && b.Y < loc.Y) //South
             {
                 if (moveIsOk)
                 {
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward + 1), xForward, yForward + 1, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward + 1), mobiles, xForward, yForward + 1, startTop, startZ, ignoremob, out newZ);
                 }
             }
             else if (b.X > loc.X && b.Y == loc.Y) //West
             {
                 if (moveIsOk)
                 {
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward - 1 && x.Position.Y == yForward), xForward - 1, yForward, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward - 1 && x.Position.Y == yForward), mobiles, xForward - 1, yForward, startTop, startZ, ignoremob, out newZ);
                 }
 
             }
@@ -222,37 +232,37 @@ namespace RazorEnhanced
             {
                 if (moveIsOk)
                 {
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward + 1 && x.Position.Y == yForward), xForward + 1, yForward, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward + 1 && x.Position.Y == yForward), mobiles, xForward + 1, yForward, startTop, startZ, ignoremob, out newZ);
                 }
             }
 
             else if (b.X > loc.X && b.Y > loc.Y) //Down
             {
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward - 1), xForward, yForward - 1, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward - 1), mobiles, xForward, yForward - 1, startTop, startZ, ignoremob, out newZ);
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward - 1 && x.Position.Y == yForward), xForward - 1, yForward, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward - 1 && x.Position.Y == yForward), mobiles, xForward - 1, yForward, startTop, startZ, ignoremob, out newZ);
             }
             else if (b.X < loc.X && b.Y < loc.Y) //UP
             {
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward + 1), xForward, yForward + 1, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward + 1), mobiles, xForward, yForward + 1, startTop, startZ, ignoremob, out newZ);
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward + 1 && x.Position.Y == yForward), xForward + 1, yForward, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward + 1 && x.Position.Y == yForward), mobiles, xForward + 1, yForward, startTop, startZ, ignoremob, out newZ);
             }
             else if (b.X > loc.X && b.Y < loc.Y) //Right
             {
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward + 1), xForward, yForward + 1, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward + 1), mobiles, xForward, yForward + 1, startTop, startZ, ignoremob, out newZ);
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward - 1 && x.Position.Y == yForward), xForward - 1, yForward, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward - 1 && x.Position.Y == yForward), mobiles, xForward - 1, yForward, startTop, startZ, ignoremob, out newZ);
             }
             else if (b.X < loc.X && b.Y > loc.Y) //Left
             {
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward - 1), xForward, yForward - 1, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward && x.Position.Y == yForward - 1), mobiles, xForward, yForward - 1, startTop, startZ, ignoremob, out newZ);
                 if (moveIsOk)
-                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward + 1 && x.Position.Y == yForward), xForward + 1, yForward, startTop, startZ, ignoremob, out newZ);
+                    moveIsOk = Check(map, items.Where(x => x.Position.X == xForward + 1 && x.Position.Y == yForward), mobiles, xForward + 1, yForward, startTop, startZ, ignoremob, out newZ);
             }
 
             if (moveIsOk)
@@ -269,7 +279,7 @@ namespace RazorEnhanced
             return BigCost;
         }
 
-        private static bool Check(Map map, IEnumerable<Assistant.Item> items, int x, int y, int startTop, int startZ, bool ignoremob, out int newZ)
+        private static bool Check(Map map, IEnumerable<Assistant.Item> items, List<Assistant.Mobile> mobiles, int x, int y, int startTop, int startZ, bool ignoremob, out int newZ)
         {
             newZ = 0;
 
@@ -300,18 +310,11 @@ namespace RazorEnhanced
             ItemData itemData;
             TileFlag flags;
 
-            // Check For mobiles
+            // Check For mobiles (using pre-computed snapshot for thread safety)
             if (!ignoremob)
             {
-                //var mobs = World.Mobiles.Values;
-                List<Assistant.Mobile> result = new();
-                foreach (var entry in World.Mobiles)
-                {
-                    Assistant.Mobile m = entry.Value;
-                    if (m.Position.X == x && m.Position.Y == y && m.Serial != Player.Serial)
-                        result.Add(m);
-                }
-                if (result.Count > 0) // mob present at this spot.
+                bool mobPresent = mobiles.Any(m => m.Position.X == x && m.Position.Y == y && m.Serial != Player.Serial);
+                if (mobPresent)
                 {
                     if (World.Player.Stam < World.Player.StamMax) // no max stam, avoid this location
                         return false;
@@ -721,13 +724,15 @@ namespace RazorEnhanced
         private readonly Tile _start;
         private readonly Tile _goal;
 
+        private const int MaxIterations = 50000;
+
         public static int Heuristic(Tile a, Tile b)
         {
             return Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
         }
 
         // Conduct the A* search
-        public AStarSearch(SquareGrid graph, Tile start, Tile goal, int startZ, bool ignoremob)
+        public AStarSearch(SquareGrid graph, Tile start, Tile goal, int startZ, bool ignoremob, CancellationToken token = default)
         {
             // start is current sprite Location
             _start = start;
@@ -768,8 +773,19 @@ namespace RazorEnhanced
 
             if (map != null)
             {
+                // Snapshot world state ONCE before A* loop for thread safety
+                List<Assistant.Item> groundItems = World.Items.Values.Where(x => x.OnGround).ToList();
+                List<Assistant.Mobile> mobiles = World.Mobiles.Values.ToList();
+
+                int iterations = 0;
                 while (frontier.Count > 0)
                 {
+                    // Safety caps: iteration limit and cancellation support
+                    if (++iterations > MaxIterations)
+                        break;
+                    if (iterations % 100 == 0 && token.IsCancellationRequested)
+                        break;
+
                     // Get the Location from the frontier that has the lowest
                     // priority, then remove that Location from the frontier
                     var current = frontier.Dequeue();
@@ -782,11 +798,10 @@ namespace RazorEnhanced
 
                     // Neighbors will return a List of valid tile Locations
                     // that are next to, diagonal to, above or below current
-                    List<Assistant.Item> items = World.Items.Values.Where(x => x.OnGround).ToList();
                     foreach (var neighbor in graph.Neighbors(current))
                     {
                         string neigh = neighbor.ToString();
-                        int cost = graph.Cost(items, current, map, neighbor, ignoremob, out var neighborZ);
+                        int cost = graph.Cost(groundItems, mobiles, current, map, neighbor, ignoremob, out var neighborZ);
                         var newCost = CostSoFar[new Tile(current.X, current.Y).ToString()] + cost;
                         if (newCost < SquareGrid.BigCost)
                         {
@@ -818,14 +833,17 @@ namespace RazorEnhanced
             var current = _goal;
             path.Add(current);
 
+            var visited = new HashSet<string>();
             while (!current.Equals(_start))
             {
-                if (!CameFrom.ContainsKey(current.ToString()))
+                string key = current.ToString();
+                if (!CameFrom.ContainsKey(key) || visited.Contains(key))
                 {
                     return null;
                 }
+                visited.Add(key);
                 path.Add(current);
-                current = CameFrom[current.ToString()];
+                current = CameFrom[key];
             }
             // path.Add(start);
             path.Reverse();
@@ -833,40 +851,74 @@ namespace RazorEnhanced
         }
     }
 
+    /// <summary>
+    /// Min-heap priority queue. O(log n) enqueue and dequeue.
+    /// Uses FIFO tie-breaking (insertion order) when priorities are equal,
+    /// which produces straighter paths matching the original behavior.
+    /// </summary>
     internal class PriorityQueue<T>
     {
-        // From Red Blob: I'm using an unsorted array for this example, but ideally this
-        // would be a binary heap. Find a binary heap class:
-        // * https://bitbucket.org/BlueRaja/high-speed-priority-queue-for-c/wiki/Home
-        // * http://visualstudiomagazine.com/articles/2012/11/01/priority-queues-with-c.aspx
-        // * http://xfleury.github.io/graphsearch.html
-        // * http://stackoverflow.com/questions/102398/priority-queue-in-net
+        private readonly List<(T Item, float Priority, int Order)> _heap = new();
+        private int _counter = 0;
 
-        private readonly List<KeyValuePair<T, float>> _elements = new();
-
-        public int Count => _elements.Count;
+        public int Count => _heap.Count;
 
         public void Enqueue(T item, float priority)
         {
-            _elements.Add(new KeyValuePair<T, float>(item, priority));
+            _heap.Add((item, priority, _counter++));
+            BubbleUp(_heap.Count - 1);
         }
 
-        // Returns the Location that has the lowest priority
         public T Dequeue()
         {
-            var bestIndex = 0;
+            var best = _heap[0].Item;
+            int last = _heap.Count - 1;
+            _heap[0] = _heap[last];
+            _heap.RemoveAt(last);
+            if (_heap.Count > 0)
+                BubbleDown(0);
+            return best;
+        }
 
-            for (var i = 0; i < _elements.Count; i++)
+        private bool IsHigherPriority(int a, int b)
+        {
+            // Lower priority value wins; on tie, earlier insertion wins (FIFO)
+            return _heap[a].Priority < _heap[b].Priority
+                || (_heap[a].Priority == _heap[b].Priority && _heap[a].Order < _heap[b].Order);
+        }
+
+        private void BubbleUp(int index)
+        {
+            while (index > 0)
             {
-                if (_elements[i].Value < _elements[bestIndex].Value)
-                {
-                    bestIndex = i;
-                }
+                int parent = (index - 1) / 2;
+                if (!IsHigherPriority(index, parent))
+                    break;
+                (_heap[index], _heap[parent]) = (_heap[parent], _heap[index]);
+                index = parent;
             }
+        }
 
-            var bestItem = _elements[bestIndex].Key;
-            _elements.RemoveAt(bestIndex);
-            return bestItem;
+        private void BubbleDown(int index)
+        {
+            int count = _heap.Count;
+            while (true)
+            {
+                int left = 2 * index + 1;
+                int right = 2 * index + 2;
+                int smallest = index;
+
+                if (left < count && IsHigherPriority(left, smallest))
+                    smallest = left;
+                if (right < count && IsHigherPriority(right, smallest))
+                    smallest = right;
+
+                if (smallest == index)
+                    break;
+
+                (_heap[index], _heap[smallest]) = (_heap[smallest], _heap[index]);
+                index = smallest;
+            }
         }
     }
 
@@ -924,6 +976,8 @@ namespace RazorEnhanced
             /// <summary>Maximum amount of time to run the path. (default: -1, no limit)</summary>
             public bool Run = true;
 
+            /// <summary>Optional external cancellation token for cooperative cancellation. (default: CancellationToken.None)</summary>
+            public CancellationToken ExternalToken = CancellationToken.None;
 
         }
 
@@ -973,10 +1027,19 @@ namespace RazorEnhanced
         /// <returns>True: if a destination is reachable.</returns>
         public static bool Go(Route r)
         {
+            // Create cancellation token that fires on timeout for A* computation
+            using var timeoutCts = r.Timeout > 0
+                ? new CancellationTokenSource(TimeSpan.FromSeconds(r.Timeout))
+                : new CancellationTokenSource();
+
+            // Link external token (if provided) with the timeout token
+            using var linkedCts = r.ExternalToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, r.ExternalToken)
+                : null;
+            var cts = linkedCts ?? timeoutCts;
+
             try
             {
-
-
                 if (r.StopIfStuck) { r.MaxRetry = 1; }
 
                 DateTime timeStart, timeEnd;
@@ -988,9 +1051,11 @@ namespace RazorEnhanced
                 bool success;
                 while (r.MaxRetry == -1 || r.MaxRetry > 0)
                 {
+                    if (cts.Token.IsCancellationRequested)
+                        return false;
                     if (r.X == Player.Position.X && r.Y == Player.Position.Y)
                         return true;
-                    road = PathMove.GetPath(r.X, r.Y, r.IgnoreMobile);
+                    road = PathMove.GetPath(r.X, r.Y, r.IgnoreMobile, cts.Token);
                     if (road == null)
                     {
                         if (r.X == Player.Position.X && r.Y == Player.Position.Y)
@@ -1074,6 +1139,8 @@ namespace RazorEnhanced
                 if (path[j].Conflict == false)
                     break;
             }
+            if (j + 2 >= path.Count)
+                return null;
             List<Tile> bypass = PathMove.GetPath(path[j + 2].X, path[j + 2].Y, false);
             return bypass;
         }
@@ -1144,7 +1211,7 @@ namespace RazorEnhanced
             {
                 PacketHandler.RegisterServerToClientViewer(0xF3, new PacketViewerCallback(this.PatchPath));
 
-                if (m_Path == null) { return false; }
+                if (m_Path == null || m_Path.Count == 0) { return false; }
                 DateTime timeStart, timeEnd;
                 timeStart = DateTime.Now;
                 timeEnd = (timeout < 0) ? timeStart.AddDays(1) : timeStart.AddSeconds(timeout);
@@ -1194,9 +1261,9 @@ namespace RazorEnhanced
                         }
                     }
 
-                    foreach (var item in World.Items)
+                    foreach (var item in World.Items.Values.ToList())
                     {
-                        if (item.Value.Position.X == step.X && item.Value.Position.Y == step.Y)
+                        if (item.Position.X == step.X && item.Position.Y == step.Y)
                         {
                             if (step.Conflict)
                             {
@@ -1286,7 +1353,7 @@ namespace RazorEnhanced
                     if (map != null)
                     {
                         var zTop = map.Tiles.GetLandTile(step.X, step.Y).Z;
-                        if (Math.Abs(Player.Position.Z - zTop) > 2)
+                        if (Math.Abs(Player.Position.Z - zTop) > 20)
                             RazorEnhanced.Misc.Resync();
                     }
 
@@ -1322,6 +1389,9 @@ namespace RazorEnhanced
                     {
                         if (debugMessage)
                             Misc.SendMessage("PathFind: Move action OK", 66);
+                        // Pace movement to match UO server expectations
+                        // Running: ~100ms/step, Walking: ~200ms/step
+                        Misc.Pause(run ? 50 : 100);
                     }
                 }
 
@@ -1371,7 +1441,133 @@ namespace RazorEnhanced
             }
             return result;
         }
+
+        /// <summary>
+        /// Options for configuring a Rail run.
+        /// </summary>
+        public class RailOptions
+        {
+            /// <summary>Timeout in seconds per waypoint segment. (default: 30)</summary>
+            public float SegmentTimeout = 30f;
+
+            /// <summary>Total timeout in seconds for the entire rail. -1 for unlimited. (default: -1)</summary>
+            public float GlobalTimeout = -1f;
+
+            /// <summary>Skip failed waypoints and continue to the next. (default: True)</summary>
+            public bool SkipOnFailure = true;
+
+            /// <summary>Number of retries per segment before skipping. (default: 1)</summary>
+            public int MaxSegmentRetry = 1;
+
+            /// <summary>Ignore mobiles during path calculation. (default: False)</summary>
+            public bool IgnoreMobile = false;
+
+            /// <summary>Run instead of walk. (default: True)</summary>
+            public bool Run = true;
+
+            /// <summary>Output debug messages. (default: False)</summary>
+            public bool DebugMessage = false;
+        }
+
+        /// <summary>
+        /// Run a sequence of waypoints (a Rail), handling failures gracefully.
+        /// Skips unreachable waypoints and continues to the next by default.
+        /// </summary>
+        /// <param name="waypoints">List of [x, y] coordinate arrays.</param>
+        /// <param name="options">Rail configuration options.</param>
+        /// <returns>True if the rail completed (even with skips). False if globally timed out.</returns>
+        public static bool RunRail(List<int[]> waypoints, RailOptions options)
+        {
+            if (waypoints == null || waypoints.Count == 0)
+                return false;
+
+            if (options == null)
+                options = new RailOptions();
+
+            DateTime globalStart = DateTime.Now;
+            DateTime globalEnd = (options.GlobalTimeout < 0)
+                ? globalStart.AddDays(1)
+                : globalStart.AddSeconds(options.GlobalTimeout);
+
+            int total = waypoints.Count;
+            int reached = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < total; i++)
+            {
+                // Check global timeout
+                if (DateTime.Now.CompareTo(globalEnd) > 0)
+                {
+                    if (options.DebugMessage)
+                        Misc.SendMessage($"RailRunner: Global timeout reached at waypoint {i + 1}/{total}", 33);
+                    return false;
+                }
+
+                int[] wp = waypoints[i];
+                if (wp == null || wp.Length < 2)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                int targetX = wp[0];
+                int targetY = wp[1];
+
+                // Already at this waypoint
+                if (Player.Position.X == targetX && Player.Position.Y == targetY)
+                {
+                    reached++;
+                    if (options.DebugMessage)
+                        Misc.SendMessage($"RailRunner: Already at waypoint {i + 1}/{total}", 66);
+                    continue;
+                }
+
+                bool segmentSuccess = false;
+                for (int attempt = 0; attempt <= options.MaxSegmentRetry; attempt++)
+                {
+                    Route route = new()
+                    {
+                        X = targetX,
+                        Y = targetY,
+                        Timeout = options.SegmentTimeout,
+                        MaxRetry = 1,
+                        IgnoreMobile = options.IgnoreMobile,
+                        Run = options.Run,
+                        DebugMessage = options.DebugMessage,
+                        UseResync = true,
+                        StopIfStuck = true
+                    };
+
+                    if (Go(route))
+                    {
+                        segmentSuccess = true;
+                        break;
+                    }
+
+                    if (options.DebugMessage && attempt < options.MaxSegmentRetry)
+                        Misc.SendMessage($"RailRunner: Retry {attempt + 1} for waypoint {i + 1}/{total}", 44);
+                }
+
+                if (segmentSuccess)
+                {
+                    reached++;
+                    if (options.DebugMessage)
+                        Misc.SendMessage($"RailRunner: Waypoint {i + 1}/{total} reached ({targetX},{targetY})", 66);
+                }
+                else
+                {
+                    skipped++;
+                    if (options.DebugMessage)
+                        Misc.SendMessage($"RailRunner: Waypoint {i + 1}/{total} skipped ({targetX},{targetY})", 33);
+                    if (!options.SkipOnFailure)
+                        return false;
+                }
+            }
+
+            if (options.DebugMessage)
+                Misc.SendMessage($"RailRunner: Complete. Reached {reached}/{total}, skipped {skipped}", 66);
+
+            return true;
+        }
     }
 }
-
-
