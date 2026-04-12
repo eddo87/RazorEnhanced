@@ -32,11 +32,15 @@ namespace RazorEnhanced
         /// </summary>
         public static void OnTick()
         {
+            bool leftDown = Control.MouseButtons.HasFlag(MouseButtons.Left);
+
             if (World.Player == null)
+            {
+                _leftWasDown = leftDown;
                 return;
+            }
 
             bool ctrlHeld = Control.ModifierKeys.HasFlag(Keys.Control);
-            bool leftDown = Control.MouseButtons.HasFlag(MouseButtons.Left);
             bool leftDownEdge = leftDown && !_leftWasDown;
 
             // Reset fired flag when left mouse button is released
