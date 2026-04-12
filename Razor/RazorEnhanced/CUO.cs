@@ -1020,7 +1020,10 @@ namespace RazorEnhanced
                                         var fiCenter = WorldMapGump.GetField("_center", BindingFlags.Instance | BindingFlags.NonPublic);
                                         if (fiCenter == null)
                                             return null;
-                                        dynamic center = fiCenter.GetValue(gump);
+                                        object centerObj = fiCenter.GetValue(gump);
+                                        if (centerObj == null)
+                                            return null;
+                                        dynamic center = centerObj;
                                         int centerX = (int)center.X;
                                         int centerY = (int)center.Y;
 
