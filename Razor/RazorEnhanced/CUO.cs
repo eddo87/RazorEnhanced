@@ -1029,14 +1029,14 @@ namespace RazorEnhanced
                 var allFields = WorldMapGump.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
                 foreach (var f in allFields)
                 {
-                    if (f.Name.Contains("mouse", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("center", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("zoom", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("flip", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("pos", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("coord", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("map", StringComparison.OrdinalIgnoreCase) ||
-                        f.Name.Contains("scroll", StringComparison.OrdinalIgnoreCase))
+                    if (f.Name.IndexOf("mouse", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("center", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("zoom", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("flip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("pos", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("coord", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("map", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        f.Name.IndexOf("scroll", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         object val = null;
                         try { val = f.GetValue(gump); } catch { }
@@ -1046,15 +1046,15 @@ namespace RazorEnhanced
                 var allProps = WorldMapGump.GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
                 foreach (var p in allProps)
                 {
-                    if (p.Name.Contains("mouse", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("center", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("zoom", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("flip", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("pos", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("coord", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("width", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("height", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("free", StringComparison.OrdinalIgnoreCase))
+                    if (p.Name.IndexOf("mouse", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("center", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("zoom", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("flip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("pos", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("coord", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("width", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("height", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        p.Name.IndexOf("free", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         object val = null;
                         try { val = p.GetValue(gump); } catch { }
