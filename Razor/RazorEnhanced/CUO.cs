@@ -971,6 +971,132 @@ namespace RazorEnhanced
 
             return (followingMode, followingTarget);
         }
+
+        /// <summary>
+        /// Returns the world map coordinates under the mouse cursor on the
+        /// WorldMapGump, or null if the map is not open or the cursor is not
+        /// over the gump.  Uses the same CanvasToWorld math that ClassicUO
+        /// uses internally.
+        /// </summary>
+        /// <returns>(x, y) world coordinates, or null</returns>
+        public static (int x, int y)? GetWorldMapCoordsUnderCursor()
+        {
+            if (Client.IsOSI)
+                return null;
+
+            var getAllGumps = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.Managers.UIManager")?.GetProperty("Gumps", BindingFlags.Public | BindingFlags.Static);
+            if (getAllGumps != null)
+            {
+                var listOfGumps = getAllGumps.GetValue(null);
+                if (listOfGumps != null)
+                {
+                    IEnumerable<Object> temp = listOfGumps as IEnumerable<Object>;
+                    foreach (var gump in temp)
+                    {
+                        if (gump != null)
+                        {
+                            var GumpType = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.UI.Gumps.Gump")?.GetProperty("GumpType", BindingFlags.Public | BindingFlags.Instance);
+                            if (GumpType != null)
+                            {
+                                int GumpTypeEnum = (int)GumpType.GetValue(gump);
+                                if (GumpTypeEnum == 18)
+                                {
+                                    var WorldMapGump = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.UI.Gumps.WorldMapGump");
+                                    if (WorldMapGump != null)
+                                    {
+                                        // _lastMousePosition — private nullable FNA Point
+                                        var fiLastMouse = WorldMapGump.GetField("_lastMousePosition", BindingFlags.Instance | BindingFlags.NonPublic);
+                                        if (fiLastMouse == null)
+                                            return null;
+                                        object lastMouseObj = fiLastMouse.GetValue(gump);
+                                        if (lastMouseObj == null)
+                                            return null; // cursor is not over the gump
+
+                                        dynamic lastMouse = lastMouseObj;
+                                        int mouseX = (int)lastMouse.X;
+                                        int mouseY = (int)lastMouse.Y;
+
+                                        // _center — private FNA Point (map center in world coords)
+                                        var fiCenter = WorldMapGump.GetField("_center", BindingFlags.Instance | BindingFlags.NonPublic);
+                                        if (fiCenter == null)
+                                            return null;
+                                        dynamic center = fiCenter.GetValue(gump);
+                                        int centerX = (int)center.X;
+                                        int centerY = (int)center.Y;
+
+                                        // Zoom — try property first, then field
+                                        float zoom = 1f;
+                                        var piZoom = WorldMapGump.GetProperty("Zoom", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                                        if (piZoom != null)
+                                        {
+                                            zoom = Convert.ToSingle(piZoom.GetValue(gump));
+                                        }
+                                        else
+                                        {
+                                            var fiZoom = WorldMapGump.GetField("Zoom", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                                            if (fiZoom != null)
+                                                zoom = Convert.ToSingle(fiZoom.GetValue(gump));
+                                        }
+
+                                        if (zoom <= 0)
+                                            return null;
+
+                                        // _flipMap — private bool
+                                        bool flipMap = false;
+                                        var fiFlip = WorldMapGump.GetField("_flipMap", BindingFlags.Instance | BindingFlags.NonPublic);
+                                        if (fiFlip != null)
+                                            flipMap = (bool)fiFlip.GetValue(gump);
+
+                                        // Width, Height — public properties on base Gump class
+                                        var GumpBase = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.UI.Gumps.Gump");
+                                        int gumpWidth = 0;
+                                        int gumpHeight = 0;
+                                        if (GumpBase != null)
+                                        {
+                                            var piWidth = GumpBase.GetProperty("Width", BindingFlags.Instance | BindingFlags.Public);
+                                            var piHeight = GumpBase.GetProperty("Height", BindingFlags.Instance | BindingFlags.Public);
+                                            if (piWidth != null)
+                                                gumpWidth = (int)piWidth.GetValue(gump);
+                                            if (piHeight != null)
+                                                gumpHeight = (int)piHeight.GetValue(gump);
+                                        }
+
+                                        if (gumpWidth == 0 || gumpHeight == 0)
+                                            return null;
+
+                                        // CanvasToWorld math (replicates ClassicUO logic)
+                                        float newWidth = gumpWidth / zoom;
+                                        float newHeight = gumpHeight / zoom;
+                                        float newX = mouseX / zoom;
+                                        float newY = mouseY / zoom;
+
+                                        if (flipMap)
+                                        {
+                                            float nw = (newWidth + newHeight) / 1.41f;
+                                            float nh = (newHeight - newWidth) / 1.41f;
+                                            newWidth = nw;
+                                            newHeight = nh;
+
+                                            float nx = (newX + newY) / 1.41f;
+                                            float ny = (newY - newX) / 1.41f;
+                                            newX = nx;
+                                            newY = ny;
+                                        }
+
+                                        int worldX = centerX - (int)(newWidth / 2) + (int)newX;
+                                        int worldY = centerY - (int)(newHeight / 2) + (int)newY;
+
+                                        return (worldX, worldY);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
     }
 }
 
