@@ -514,6 +514,7 @@
     <Compile Include="RazorEnhanced\Macros\MacroAction.cs" />
     <Compile Include="RazorEnhanced\Macros\MacroActionFactory.cs" />
     <Compile Include="RazorEnhanced\Macros\MacroManager.cs" />
+    <Compile Include="RazorEnhanced\MapNavigator.cs" />
     <Compile Include="RazorEnhanced\PacketLogger.cs" />
     <None Include="RazorEnhanced\Proto-Control\ProtoControl.proto" GrpcServices="Server" />
     <Compile Include="RazorEnhanced\Proto-Control\ProtoControl.cs" />
