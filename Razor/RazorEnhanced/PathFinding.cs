@@ -1067,9 +1067,9 @@ namespace RazorEnhanced
 
                     timeLeft = (int)timeEnd.Subtract(DateTime.Now).TotalSeconds;
                     if (r.Run)
-                        success = pf.runPath(timeLeft, r.DebugMessage, r.UseResync);
+                        success = pf.followPath(true, timeLeft, r.DebugMessage, r.UseResync, cts.Token);
                     else
-                        success = pf.walkPath(timeLeft, r.DebugMessage, r.UseResync);
+                        success = pf.followPath(false, timeLeft, r.DebugMessage, r.UseResync, cts.Token);
                     if (r.MaxRetry > 0) { r.MaxRetry -= 1; }
                     if (success) { return true; }
                     if (DateTime.Now.CompareTo(timeEnd) > 0) { return false; }
@@ -1205,7 +1205,7 @@ namespace RazorEnhanced
 
         }
 
-        internal bool followPath(bool run, float timeout, bool debugMessage, bool useResync)
+        internal bool followPath(bool run, float timeout, bool debugMessage, bool useResync, CancellationToken token = default)
         {
             try
             {
@@ -1219,6 +1219,9 @@ namespace RazorEnhanced
                 Tile dst = m_Path.Last();
                 for (int i = 0; i < m_Path.Count; i++)
                 {
+                    if (token.IsCancellationRequested)
+                        return false;
+
                     if (Player.Position.X == dst.X && Player.Position.Y == dst.Y)
                     {
                         Misc.SendMessage("PathFind: Destination reached", 66);
@@ -1357,6 +1360,9 @@ namespace RazorEnhanced
                             RazorEnhanced.Misc.Resync();
                     }
 
+                    if (token.IsCancellationRequested)
+                        return false;
+
                     if (timeout >= 0 && DateTime.Now.CompareTo(timeEnd) > 0)
                     {
                         if (debugMessage)
@@ -1373,13 +1379,18 @@ namespace RazorEnhanced
                         {
                             Misc.Resync();
                             Misc.Pause(200);
+                            if (token.IsCancellationRequested)
+                                return false;
                             // If position gets off, try to fix it
                             if (Misc.Distance(Player.Position.X, Player.Position.Y, step.X, step.Y) > 2)
                             {
                                 Route fixit = new();
                                 fixit.X = step.X;
                                 fixit.Y = step.Y;
+                                fixit.ExternalToken = token;
                                 Go(fixit);
+                                if (token.IsCancellationRequested)
+                                    return false;
                             }
                         }
 
@@ -1390,8 +1401,9 @@ namespace RazorEnhanced
                         if (debugMessage)
                             Misc.SendMessage("PathFind: Move action OK", 66);
                         // Pace movement to match UO server expectations
-                        // Running: ~100ms/step, Walking: ~200ms/step
                         Misc.Pause(run ? 50 : 100);
+                        if (token.IsCancellationRequested)
+                            return false;
                     }
                 }
 

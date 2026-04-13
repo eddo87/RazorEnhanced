@@ -1,129 +1,105 @@
 using Assistant;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace RazorEnhanced
 {
     /// <summary>
-    /// Detects click-to-navigate triggers on the WorldMapGump and dispatches
-    /// PathFinding.Go() on a background thread with cancel-and-replace semantics.
-    /// Called every game tick from the main loop.
-    /// Uses Win32 GetAsyncKeyState for all input detection since WinForms APIs
-    /// may not see input when ClassicUO's SDL window has focus.
+    /// Polls %TEMP%/cuo_nav_request.txt each tick.  When ClassicUO writes
+    /// coordinates there (on Ctrl+Click on the WorldMap), we consume them
+    /// and dispatch PathFinding.Go() on a background thread.
+    /// CUO handles the map marker drawing entirely in memory.
     /// </summary>
     internal static class MapNavigator
     {
-        private static bool _leftWasDown;
-        private static bool _fired;
         private static CancellationTokenSource _navCts;
-        private static int _debugThrottle;
+        private static bool _navigating;
+        private static readonly string NavFile = Path.Combine(
+            Path.GetTempPath(), "cuo_nav_request.txt");
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
-        // Virtual key codes
-        private const int VK_LBUTTON = 0x01;
-        private const int VK_SHIFT = 0x10;
-        private const int VK_CONTROL = 0x11;
-        private const int VK_MENU = 0x12;  // Alt
-        private const int VK_F4 = 0x73;
+        private const int VK_UP = 0x26;
+        private const int VK_DOWN = 0x28;
+        private const int VK_LEFT = 0x25;
+        private const int VK_RIGHT = 0x27;
+        private const int VK_ESCAPE = 0x1B;
+        private const int VK_RBUTTON = 0x02;
 
         private static bool IsKeyDown(int vk)
         {
             return (GetAsyncKeyState(vk) & 0x8000) != 0;
         }
 
-        /// <summary>
-        /// Called every game frame from ClassicUO tick loop.
-        /// </summary>
         public static void OnTick()
         {
-            bool leftDown = IsKeyDown(VK_LBUTTON);
-
             if (World.Player == null)
-            {
-                _leftWasDown = leftDown;
                 return;
+
+            // Cancel navigation if player takes manual control
+            if (_navigating && (IsKeyDown(VK_UP) || IsKeyDown(VK_DOWN) ||
+                IsKeyDown(VK_LEFT) || IsKeyDown(VK_RIGHT) ||
+                IsKeyDown(VK_RBUTTON) || IsKeyDown(VK_ESCAPE)))
+            {
+                CancelNavigation();
             }
 
-            bool leftDownEdge = leftDown && !_leftWasDown;
-
-            // Debug: periodically log state so we can verify OnTick runs
-            // and input detection works. Remove once confirmed working.
-            _debugThrottle++;
-            if (_debugThrottle >= 60) // roughly once per second at 60fps
+            // Read nav request from CUO
+            try
             {
-                _debugThrottle = 0;
-                bool shift = IsKeyDown(VK_SHIFT);
-                bool ctrl = IsKeyDown(VK_CONTROL);
-                bool alt = IsKeyDown(VK_MENU);
-                if (shift || ctrl || alt || leftDown)
+                if (File.Exists(NavFile))
                 {
-                    Misc.SendMessage($"[MapNav] L={leftDown} Shift={shift} Ctrl={ctrl} Alt={alt}", 68);
+                    string content = File.ReadAllText(NavFile).Trim();
+                    File.Delete(NavFile);
+
+                    var parts = content.Split(',');
+                    if (parts.Length >= 2 &&
+                        int.TryParse(parts[0], out int destX) &&
+                        int.TryParse(parts[1], out int destY))
+                    {
+                        Navigate(destX, destY);
+                    }
                 }
             }
-
-            // Reset fired flag when left mouse button is released
-            if (!leftDown)
-                _fired = false;
-
-            if (leftDownEdge && !_fired && IsNavigateTrigger())
-            {
-                _fired = true;
-                Misc.SendMessage("[MapNav] Trigger detected! Attempting navigation...", 68);
-                DispatchNavigation();
-            }
-
-            _leftWasDown = leftDown;
+            catch { }
         }
 
-        /// <summary>
-        /// Returns true if a navigate-to-map trigger key combo is currently held.
-        /// Supports: Ctrl+Shift+LC, Ctrl+Alt+LC, F4+LC.
-        /// </summary>
-        private static bool IsNavigateTrigger()
+        public static void CancelNavigation()
         {
-            bool ctrl = IsKeyDown(VK_CONTROL);
-            bool shift = IsKeyDown(VK_SHIFT);
-            bool alt = IsKeyDown(VK_MENU);
-            bool f4 = IsKeyDown(VK_F4);
+            if (!_navigating) return;
+            _navigating = false;
 
-            // Ctrl+Shift+Left Click
-            if (ctrl && shift)
-                return true;
-
-            // Ctrl+Alt+Left Click
-            if (ctrl && alt)
-                return true;
-
-            // F4+Left Click
-            if (f4)
-                return true;
-
-            return false;
-        }
-
-        private static void DispatchNavigation()
-        {
-            var coords = CUO.GetWorldMapCoordsUnderCursor();
-            if (coords == null)
-            {
-                Misc.SendMessage("[MapNav] No coords — map not open or cursor not on it", 38);
-                return;
-            }
-
-            var (destX, destY) = coords.Value;
-            Misc.SendMessage($"[MapNav] Navigating to ({destX}, {destY})", 68);
-
-            // Cancel and dispose any in-flight pathfinding
             var old = _navCts;
+            _navCts = null;
             old?.Cancel();
-            old?.Dispose();
+
+            // Signal CUO to clear the map marker
+            try
+            {
+                string clearFile = Path.Combine(Path.GetTempPath(), "cuo_nav_clear.txt");
+                File.WriteAllText(clearFile, "cancel");
+            }
+            catch { }
+
+            Misc.SendMessage("[MapNav] Navigation cancelled", 33);
+        }
+
+        private static void Navigate(int destX, int destY)
+        {
+            // Cancel any in-flight navigation
+            _navigating = false;
+            var old = _navCts;
+            _navCts = null;
+            old?.Cancel();  // Don't Dispose -- let GC handle it
+
+            Misc.SendMessage($"[MapNav] Walking to ({destX}, {destY})", 68);
 
             var cts = new CancellationTokenSource();
             _navCts = cts;
+            _navigating = true;
 
             Task.Run(() =>
             {
@@ -139,11 +115,33 @@ namespace RazorEnhanced
                         MaxRetry = 3,
                         ExternalToken = cts.Token
                     };
-                    PathFinding.Go(route);
+                    bool ok = PathFinding.Go(route);
+                    // Only clear _navigating if we're still the current task
+                    if (_navCts == cts)
+                    {
+                        _navigating = false;
+                        // Signal CUO to clear the map marker
+                        try
+                        {
+                            string clearFile = Path.Combine(Path.GetTempPath(), "cuo_nav_clear.txt");
+                            File.WriteAllText(clearFile, "done");
+                        }
+                        catch { }
+
+                        if (ok)
+                            Misc.SendMessage($"[MapNav] Arrived at ({destX}, {destY})", 68);
+                        else if (!cts.Token.IsCancellationRequested)
+                            Misc.SendMessage($"[MapNav] Could not reach ({destX}, {destY})", 38);
+                    }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) { /* replaced by newer nav -- don't touch _navigating */ }
+                catch (Exception ex)
                 {
-                    // Expected when navigation is cancelled by a new click
+                    if (_navCts == cts)
+                    {
+                        _navigating = false;
+                        Misc.SendMessage($"[MapNav] Error: {ex.Message}", 38);
+                    }
                 }
             }, cts.Token);
         }

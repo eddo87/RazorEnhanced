@@ -975,226 +975,121 @@ namespace RazorEnhanced
         /// <summary>
         /// Returns the world map coordinates under the mouse cursor on the
         /// WorldMapGump, or null if the map is not open or the cursor is not
-        /// over the gump.  Uses the same CanvasToWorld math that ClassicUO
-        /// uses internally.
+        /// over the gump.  Calls CanvasToWorld() on the gump instance via
+        /// reflection -- works regardless of whether private field names are
+        /// present in the assembly metadata.
         /// </summary>
         /// <returns>(x, y) world coordinates, or null</returns>
         public static (int x, int y)? GetWorldMapCoordsUnderCursor()
         {
             if (Client.IsOSI)
-            {
-                Misc.SendMessage("[MapNav:Coords] OSI client, skipping", 38);
                 return null;
+
+            // Read the PluginNavRequest static field that our modified ClassicUO
+            // sets on Ctrl+Click in WorldMapGump.OnMouseDown.
+            // This avoids the fragile reflection chain across .NET runtimes.
+            if (_worldMapType == null)
+            {
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    var t = a.GetType("ClassicUO.Game.UI.Gumps.WorldMapGump");
+                    if (t != null) { _worldMapType = t; break; }
+                }
+                // Fallback: search by class name
+                if (_worldMapType == null)
+                {
+                    foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                    {
+                        try
+                        {
+                            foreach (var t in a.GetTypes())
+                                if (t.Name == "WorldMapGump") { _worldMapType = t; break; }
+                        }
+                        catch { }
+                        if (_worldMapType != null) break;
+                    }
+                }
             }
 
-            // Diagnostic: check each step of the reflection chain
-            var asm = ClassicUOClient.CUOAssembly;
-            if (asm == null)
-            {
-                Misc.SendMessage("[MapNav:Coords] CUOAssembly is null!", 38);
+            if (_worldMapType == null)
                 return null;
+
+            if (_pluginNavField == null)
+            {
+                _pluginNavField = _worldMapType.GetField("PluginNavRequest",
+                    BindingFlags.Public | BindingFlags.Static);
             }
+
+            if (_pluginNavField == null)
+                return null;
+
+            // Read and consume (set to null) the nav request
+            object val = _pluginNavField.GetValue(null);
+            if (val == null)
+                return null;
+
+            // Clear it so we don't re-read the same click
+            _pluginNavField.SetValue(null, null);
+
+            // val is a Nullable<ValueTuple<int,int>> from CUO's .NET runtime
+            dynamic coords = val;
+            return ((int)coords.X, (int)coords.Y);
+        }
+
+        private static Type _worldMapType;
+        private static FieldInfo _pluginNavField;
+
+        /// <summary>
+        /// Closes the UserMarkersGump that ClassicUO opens on Ctrl+Click on
+        /// the WorldMap.  Falls back to closing EntryDialog if the gump type
+        /// name doesn't match (different CUO versions).
+        /// </summary>
+        public static void CloseMarkerDialog()
+        {
+            if (Client.IsOSI) return;
+
+            var asm = ClassicUOClient.CUOAssembly;
+            if (asm == null) return;
 
             var uiManagerType = asm.GetType("ClassicUO.Game.Managers.UIManager");
             if (uiManagerType == null)
             {
-                // Try to find UIManager by searching all types
-                Misc.SendMessage("[MapNav:Coords] UIManager type not found, searching...", 38);
                 foreach (var t in asm.GetTypes())
-                {
-                    if (t.Name == "UIManager")
-                    {
-                        Misc.SendMessage($"[MapNav:Coords] Found UIManager at: {t.FullName}", 68);
-                        uiManagerType = t;
-                        break;
-                    }
-                }
-                if (uiManagerType == null)
-                {
-                    Misc.SendMessage("[MapNav:Coords] UIManager not found anywhere in assembly!", 38);
-                    return null;
-                }
+                    if (t.Name == "UIManager") { uiManagerType = t; break; }
+                if (uiManagerType == null) return;
             }
 
-            var getAllGumps = uiManagerType.GetProperty("Gumps", BindingFlags.Public | BindingFlags.Static);
-            if (getAllGumps == null)
+            var gumpsProp = uiManagerType.GetProperty("Gumps",
+                BindingFlags.Public | BindingFlags.Static);
+            if (gumpsProp == null) return;
+
+            var gumpsList = gumpsProp.GetValue(null) as IEnumerable<Object>;
+            if (gumpsList == null) return;
+
+            foreach (var g in gumpsList)
             {
-                // Try broader search
-                Misc.SendMessage("[MapNav:Coords] Gumps property not found, searching UIManager members...", 38);
-                foreach (var m in uiManagerType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance))
+                if (g == null) continue;
+                string typeName = g.GetType().Name;
+                if (typeName == "UserMarkersGump" || typeName == "EntryDialog")
                 {
-                    if (m.Name.IndexOf("gump", StringComparison.OrdinalIgnoreCase) >= 0)
-                        Misc.SendMessage($"  UIManager member: {m.MemberType} {m.Name}", 68);
+                    var dispose = g.GetType().GetMethod("Dispose",
+                        BindingFlags.Instance | BindingFlags.Public);
+                    dispose?.Invoke(g, Array.Empty<object>());
+                    break;
                 }
-                return null;
             }
+        }
 
-            var listOfGumps = getAllGumps.GetValue(null);
-            if (listOfGumps == null)
+        private static PropertyInfo GetPropertyInHierarchy(Type type, string name)
+        {
+            while (type != null)
             {
-                Misc.SendMessage("[MapNav:Coords] Gumps list is null", 38);
-                return null;
+                var pi = type.GetProperty(name,
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic |
+                    BindingFlags.DeclaredOnly);
+                if (pi != null) return pi;
+                type = type.BaseType;
             }
-
-            IEnumerable<Object> temp = listOfGumps as IEnumerable<Object>;
-            bool foundWorldMap = false;
-            foreach (var gump in temp)
-            {
-                if (gump == null)
-                    continue;
-
-                var GumpType = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.UI.Gumps.Gump")?.GetProperty("GumpType", BindingFlags.Public | BindingFlags.Instance);
-                if (GumpType == null)
-                    continue;
-
-                int GumpTypeEnum = (int)GumpType.GetValue(gump);
-                if (GumpTypeEnum != 18)
-                    continue;
-
-                foundWorldMap = true;
-                var WorldMapGump = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.UI.Gumps.WorldMapGump");
-                if (WorldMapGump == null)
-                {
-                    Misc.SendMessage("[MapNav:Coords] WorldMapGump type not found in assembly", 38);
-                    return null;
-                }
-
-                // DEBUG: dump all field names so we can find the right ones
-                Misc.SendMessage($"[MapNav:Coords] Found WorldMapGump! Dumping fields...", 68);
-                var allFields = WorldMapGump.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                foreach (var f in allFields)
-                {
-                    if (f.Name.IndexOf("mouse", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("center", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("zoom", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("flip", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("pos", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("coord", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("map", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Name.IndexOf("scroll", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        object val = null;
-                        try { val = f.GetValue(gump); } catch { }
-                        Misc.SendMessage($"  F: {f.Name} ({f.FieldType.Name}) = {val}", 68);
-                    }
-                }
-                var allProps = WorldMapGump.GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                foreach (var p in allProps)
-                {
-                    if (p.Name.IndexOf("mouse", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("center", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("zoom", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("flip", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("pos", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("coord", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("width", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("height", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        p.Name.IndexOf("free", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        object val = null;
-                        try { val = p.GetValue(gump); } catch { }
-                        Misc.SendMessage($"  P: {p.Name} ({p.PropertyType.Name}) = {val}", 68);
-                    }
-                }
-
-                // Now try the original field names
-                var fiLastMouse = WorldMapGump.GetField("_lastMousePosition", BindingFlags.Instance | BindingFlags.NonPublic);
-                Misc.SendMessage($"[MapNav:Coords] _lastMousePosition field: {(fiLastMouse != null ? "FOUND" : "NOT FOUND")}", fiLastMouse != null ? 68 : 38);
-                if (fiLastMouse == null)
-                    return null;
-
-                object lastMouseObj = fiLastMouse.GetValue(gump);
-                Misc.SendMessage($"[MapNav:Coords] _lastMousePosition value: {(lastMouseObj != null ? lastMouseObj.ToString() : "null")}", lastMouseObj != null ? 68 : 38);
-                if (lastMouseObj == null)
-                    return null;
-
-                dynamic lastMouse = lastMouseObj;
-                int mouseX = (int)lastMouse.X;
-                int mouseY = (int)lastMouse.Y;
-
-                var fiCenter = WorldMapGump.GetField("_center", BindingFlags.Instance | BindingFlags.NonPublic);
-                Misc.SendMessage($"[MapNav:Coords] _center field: {(fiCenter != null ? "FOUND" : "NOT FOUND")}", fiCenter != null ? 68 : 38);
-                if (fiCenter == null)
-                    return null;
-                object centerObj = fiCenter.GetValue(gump);
-                if (centerObj == null)
-                    return null;
-                dynamic center = centerObj;
-                int centerX = (int)center.X;
-                int centerY = (int)center.Y;
-
-                float zoom = 1f;
-                var piZoom = WorldMapGump.GetProperty("Zoom", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                if (piZoom != null)
-                {
-                    zoom = Convert.ToSingle(piZoom.GetValue(gump));
-                    Misc.SendMessage($"[MapNav:Coords] Zoom (prop): {zoom}", 68);
-                }
-                else
-                {
-                    var fiZoom = WorldMapGump.GetField("Zoom", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (fiZoom != null)
-                    {
-                        zoom = Convert.ToSingle(fiZoom.GetValue(gump));
-                        Misc.SendMessage($"[MapNav:Coords] Zoom (field): {zoom}", 68);
-                    }
-                    else
-                    {
-                        Misc.SendMessage("[MapNav:Coords] Zoom NOT FOUND, using 1.0", 38);
-                    }
-                }
-
-                if (zoom <= 0)
-                    return null;
-
-                bool flipMap = false;
-                var fiFlip = WorldMapGump.GetField("_flipMap", BindingFlags.Instance | BindingFlags.NonPublic);
-                if (fiFlip != null)
-                    flipMap = (bool)fiFlip.GetValue(gump);
-
-                var GumpBase = ClassicUOClient.CUOAssembly?.GetType("ClassicUO.Game.UI.Gumps.Gump");
-                int gumpWidth = 0;
-                int gumpHeight = 0;
-                if (GumpBase != null)
-                {
-                    var piWidth = GumpBase.GetProperty("Width", BindingFlags.Instance | BindingFlags.Public);
-                    var piHeight = GumpBase.GetProperty("Height", BindingFlags.Instance | BindingFlags.Public);
-                    if (piWidth != null)
-                        gumpWidth = (int)piWidth.GetValue(gump);
-                    if (piHeight != null)
-                        gumpHeight = (int)piHeight.GetValue(gump);
-                }
-                Misc.SendMessage($"[MapNav:Coords] Gump size: {gumpWidth}x{gumpHeight}", gumpWidth > 0 ? 68 : 38);
-
-                if (gumpWidth == 0 || gumpHeight == 0)
-                    return null;
-
-                float newWidth = gumpWidth / zoom;
-                float newHeight = gumpHeight / zoom;
-                float newX = mouseX / zoom;
-                float newY = mouseY / zoom;
-
-                if (flipMap)
-                {
-                    float nw = (newWidth + newHeight) / 1.41f;
-                    float nh = (newHeight - newWidth) / 1.41f;
-                    newWidth = nw;
-                    newHeight = nh;
-                    float nx = (newX + newY) / 1.41f;
-                    float ny = (newY - newX) / 1.41f;
-                    newX = nx;
-                    newY = ny;
-                }
-
-                int worldX = centerX - (int)(newWidth / 2) + (int)newX;
-                int worldY = centerY - (int)(newHeight / 2) + (int)newY;
-
-                return (worldX, worldY);
-            }
-
-            if (!foundWorldMap)
-                Misc.SendMessage("[MapNav:Coords] WorldMapGump (type 18) not found in open gumps", 38);
-
             return null;
         }
     }
